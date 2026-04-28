@@ -1,0 +1,150 @@
+body {
+  margin: 0;
+  font-family: "Avenir Next", "PingFang SC", "Helvetica Neue", sans-serif;
+  background:
+    radial-gradient(circle at top right, rgba(73, 149, 255, 0.18), transparent 28%),
+    linear-gradient(160deg, #f7f6f2 0%, #e8efe9 100%);
+  color: #162033;
+}
+
+.page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 32px 20px 48px;
+}
+
+.hero {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(22, 32, 51, 0.08);
+  border-radius: 28px;
+  padding: 28px;
+  box-shadow: 0 24px 80px rgba(22, 32, 51, 0.08);
+  backdrop-filter: blur(18px);
+}
+
+.hero h1 {
+  margin: 0;
+  font-size: 34px;
+}
+
+.hero p {
+  margin: 10px 0 0;
+  max-width: 720px;
+  color: #556074;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #17408b;
+  font-size: 14px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr;
+  gap: 20px;
+  margin-top: 24px;
+}
+
+.card {
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(22, 32, 51, 0.08);
+  border-radius: 24px;
+  padding: 22px;
+  box-shadow: 0 18px 50px rgba(22, 32, 51, 0.06);
+}
+
+.card h2 {
+  margin: 0 0 18px;
+  font-size: 20px;
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.timeline-item {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: #f4f7fb;
+  border: 1px solid rgba(23, 64, 139, 0.08);
+}
+
+.timeline-item strong {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.artifact-list,
+.approval-list,
+.step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.artifact-item,
+.approval-item,
+.step-item {
+  border: 1px solid rgba(22, 32, 51, 0.1);
+  border-radius: 16px;
+  padding: 14px 16px;
+  background: #fff;
+}
+
+.artifact-item a {
+  color: #17408b;
+  text-decoration: none;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+button {
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #17408b 0%, #3676ff 100%);
+  color: #fff;
+  padding: 12px 16px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  box-shadow: 0 12px 28px rgba(23, 64, 139, 0.2);
+}
+
+button:hover {
+  transform: translateY(-1px);
+}
+
+.status {
+  font-size: 14px;
+  color: #5b667a;
+}
+
+@media (max-width: 900px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hero h1 {
+    font-size: 28px;
+  }
+}

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent-Pilot Dashboard</title>
+    <link rel="stylesheet" href="/static/dashboard.css" />
+  </head>
+  <body data-run-id="__RUN_ID__">
+    <div class="page">
+      <section class="hero">
+        <h1 id="run-title">Agent-Pilot Run</h1>
+        <p id="run-summary">正在加载任务详情...</p>
+        <div class="meta">
+          <span class="badge" id="meta-status">状态：-</span>
+          <span class="badge" id="meta-step">当前步骤：-</span>
+          <span class="badge" id="meta-artifacts">产物数：0</span>
+        </div>
+        <div class="actions">
+          <button data-action="continue">继续生成</button>
+          <button data-action="retry">重试当前链路</button>
+          <button data-action="regen-risks">重做风险章节</button>
+          <button data-action="regen-slide-3">重做第 3 页</button>
+        </div>
+      </section>
+
+      <section class="grid">
+        <div class="card">
+          <h2>任务时间线</h2>
+          <div id="timeline" class="timeline"></div>
+        </div>
+        <div class="card">
+          <h2>待确认项</h2>
+          <div id="approvals" class="approval-list"></div>
+        </div>
+      </section>
+
+      <section class="grid">
+        <div class="card">
+          <h2>产物</h2>
+          <div id="artifacts" class="artifact-list"></div>
+        </div>
+        <div class="card">
+          <h2>步骤快照</h2>
+          <div id="steps" class="step-list"></div>
+        </div>
+      </section>
+    </div>
+    <script src="/static/dashboard.js" defer></script>
+  </body>
+</html>

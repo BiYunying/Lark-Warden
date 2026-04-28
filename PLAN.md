@@ -1,0 +1,162 @@
+# Agent-Pilot 参赛方案 v3（Python/FastAPI 版，Slides 改为纯云端 API 调用）
+
+## Summary
+- 技术栈固定改为 `Python 3.12 + FastAPI + httpx + SQLModel/SQLAlchemy + SQLite + HTML/Vanilla JS`。仪表盘由 FastAPI 直接挂静态页，前后端共用 Python 后端，减少一周冲刺期的集成成本。
+- 主链路固定为 `飞书 IM -> 上下文清洗 -> 豆包 2.0 Pro 结构化规划 -> Feishu Docs -> Feishu Slides -> 排练摘要 -> IM 回传交付`，对齐比赛要求中的 `IM / 文档 / 演示稿` 三件套和 `Agent 主驾，GUI 辅助` 核心原则。要求来源：[比赛文档](https://bytedance.larkoffice.com/wiki/IK3NwHO2diZnhckrPU1cR7Ginif)、[飞书开放平台总览](https://open.feishu.cn/document/introduction)。
+- Slides 方案固定改成“纯云端 API 调用”：先创建空白演示文稿，再逐页创建，再按页做内容填充/替换；绝不生成本地 PPT 文件，绝不走本地 XML 文件上传或离线渲染链路。实现以官方 Slides Open API 的请求形态为准。参考能力入口：[Feishu Open Platform](https://open.feishu.cn/document/introduction)；模型接入参考：[火山方舟 Chat API](https://www.volcengine.com/docs/82379/1494384)、[兼容 OpenAI SDK](https://www.volcengine.com/docs/82379/1330626)。
+- 大模型稳定性方案保留并升级：所有豆包调用都走“小 JSON 契约 + JSON/Schema 模式 + 本地校验 + 自动重试 + 失败降级”，彻底避免“一次性超长 PPT JSON”导致的解析崩溃。
+
+## Key Changes
+- 后端服务固定拆成 5 个 Python 子模块：
+  - `app.api`：FastAPI 路由、飞书事件入口、OAuth 回调、dashboard API。
+  - `app.agent`：上下文清洗、结构化调用、planner、doc planner、slide planner。
+  - `app.integrations.feishu`：IM、Docs、Slides、Drive/Wiki 的官方 API 客户端。
+  - `app.db`：SQLModel 模型、session、迁移。
+  - `app.worker`：异步任务执行、重试、超时、步骤状态推进。
+- 前端固定为 `FastAPI + HTML/Vanilla JS`：
+  - 页面只做 `任务时间线`、`当前步骤`、`文档/PPT 链接`、`待确认项`、`失败重试按钮`、`继续生成按钮`。
+  - 实时更新固定走 `SSE`，不引入 React、Vite、Node 构建链。
+- 数据层固定为 `SQLite + SQLModel/SQLAlchemy`，核心表：
+  - `oauth_accounts`：用户授权信息与 token metadata。
+  - `task_runs`：一次 agent 运行的全局状态。
+  - `planner_steps`：每个步骤的输入、输出、状态、重试次数。
+  - `artifacts`：文档、PPT、排练稿等产物 token/url/revision。
+  - `run_events`：SSE 时间线事件。
+  - `approvals`：需要用户确认的节点。
+  - `idempotency_keys`：事件去重和 API 幂等。
+- 飞书接入固定为双身份：
+  - `bot token`：接收 IM 事件、发送消息、回卡片、读取群消息上下文。
+  - `user token`：在用户空间内创建/修改 Docs 与 Slides。
+  - 若未完成用户授权，则 Agent 只做澄清和授权提示，不落文档或 PPT。
+- IM 入口固定只支持两类触发：
+  - 私聊 bot。
+  - 群聊中 `@bot` 的消息。
+- 上下文抓取固定采用“两层过滤”：
+  - 第 1 层规则过滤：优先保留触发消息、thread/reply、@bot 消息、带链接/附件/文档 token 的消息、含任务词/交付词的消息；剔除寒暄、吃饭、无关短回复、emoji-only。
+  - 第 2 层模型相关性判断：豆包返回 `MessageRelevance[]`，只保留 `relevant=true` 的消息进入摘要。
+- 关键词白名单固定分两类：
+  - 任务词：`需求、方案、计划、总结、整理、生成、修改、汇报、评审、排练、交付、发布、风险、负责人、里程碑、deadline`。
+  - 物料词：`文档、PPT、幻灯片、白板、表格、附件、链接、会议纪要、需求文档、汇报材料`。
+- 模型输出契约固定拆小，禁止长 JSON：
+  - `IntentParse`
+  - `MessageRelevance[]`
+  - `ContextDigest`
+  - `DocSpec`
+  - `DeckOutline`
+  - `SlidePlan`，注意这里只生成“单页计划”，不生成整份 deck 大对象。
+- 结构化输出调用统一走 `structured_call()`：
+  - 开启方舟兼容层的 JSON/Schema 输出能力。
+  - `try/except` 捕获 JSON 解析失败。
+  - 用 `Pydantic` 或 `msgspec + jsonschema` 做本地二次校验。
+  - 第一次失败自动重试一次，第二次失败则降级为更小任务，第三次失败则转为待确认状态并回 IM。
+- 文档生成固定流程：
+  - `ContextDigest -> DocSpec -> Feishu Docs API`
+  - 文档模板固定 6 节：`背景`、`目标`、`方案概览`、`执行流程`、`风险与依赖`、`汇报口径`
+  - 后续修改只允许章节级更新，不重写整篇。
+- Slides 生成固定流程改为“纯云端 API 编排”：
+  - 第一步：调用 Slides API 创建空白演示文稿，拿到 `presentation token/id`。
+  - 第二步：根据 `DeckOutline` 决定页数与顺序，逐页创建页面，拿到每页 `slide_id`。
+  - 第三步：对每一页单独调用模型生成 `SlidePlan`，字段只包含 `title`、`bullets`、`layout`、`emphasis`、`notes`、`optional_chart/table_hint`。
+  - 第四步：后端把 `SlidePlan` 翻译成一组官方 Slides API 调用，完成页面内容填充和后续改单页。
+  - 第五步：若用户发“把第 3 页改成更强调商业价值”，系统只重算该页 `SlidePlan`，只对目标 `slide_id` 调用更新接口。
+- Slides 实现约束固定如下：
+  - 不生成本地 `.pptx`。
+  - 不上传本地模板文件。
+  - 不走离线渲染器。
+  - 不让 AI 直接输出“整份 PPT 文件表示”。
+  - 只允许“结构化 slide plan -> 官方云端 API 请求”。
+- 为了进一步降低风险，比赛版 PPT 固定 `6 页`，最多 `8 页`：
+  - 1. 封面
+  - 2. 问题/背景
+  - 3. 目标与方案
+  - 4. 关键流程/协作路径
+  - 5. 落地计划与风险
+  - 6. 结论/下一步
+- 排练能力固定为轻量版：
+  - 生成 `60 秒讲稿`
+  - `逐页 talking points`
+  - `3 个可能追问 + 回答`
+  - 通过 IM 回传并同步到 dashboard
+- 多端一致性固定以后端 `task_runs` 为唯一事实源：
+  - 飞书桌面端、飞书移动端、dashboard 都只消费同一个 run 状态。
+  - 每次状态迁移写入 `run_events`，dashboard 通过 SSE 推送。
+- 冲突处理固定为 revision-aware：
+  - 修改 Docs 或 Slides 前先读取最新 revision。
+  - 若检测到人工修改，则标记 `human_edited=true`，先重读最新版本，再只改目标章节/目标页。
+  - 绝不盲写覆盖整份内容。
+
+## Flow And Interfaces
+- FastAPI 路由固定为：
+  - `POST /api/feishu/events`：接收飞书事件订阅。
+  - `GET /api/feishu/oauth/callback`：用户授权回调。
+  - `GET /api/runs/{run_id}`：查询 run 当前状态。
+  - `GET /api/runs/{run_id}/stream`：SSE 时间线。
+  - `POST /api/runs/{run_id}/actions`：重试、继续生成、改单页、改章节、确认。
+  - `GET /dashboard/runs/{run_id}`：任务详情页。
+- `POST /api/runs/{run_id}/actions` 只接受 5 种动作：
+  - `approve`
+  - `retry_step`
+  - `continue_run`
+  - `regenerate_doc_section`
+  - `regenerate_slide`
+- 执行流固定为：
+  - 收到 IM 事件 -> 事件去重 -> 拉取上下文消息。
+  - 规则清洗 -> `MessageRelevance[]` -> `ContextDigest`。
+  - 若缺少目标、交付物或边界条件，Agent 在 IM 里主动澄清。
+  - 生成 `DocSpec` 并创建/更新 Feishu 文档。
+  - 生成 `DeckOutline`。
+  - 逐页生成 `SlidePlan` 并调用 Slides API 建页和填充内容。
+  - 生成排练摘要。
+  - 回 IM 发送文档链接、PPT 链接、当前状态和下一步建议。
+- Slides API 适配层固定实现 4 类能力：
+  - `create_presentation(title)`
+  - `create_slide(presentation_id, position_hint)`
+  - `apply_slide_plan(presentation_id, slide_id, slide_plan)`
+  - `update_slide(presentation_id, slide_id, slide_plan_delta)`
+- `apply_slide_plan()` 的职责固定为：
+  - 把 `layout=cover/two-column/agenda/summary` 映射为预定义页面布局策略。
+  - 把 `title`、`bullets`、`emphasis` 映射成官方页面内容更新请求。
+  - 若有 `chart/table_hint`，比赛版先降级为结构化文本或简表，不引入高风险复杂图表自动绘制。
+- Dashboard 固定只做观察和轻交互：
+  - 显示 run timeline、步骤状态、产物链接、待确认项。
+  - 支持“继续生成”“重试当前步骤”“重做某一页”。
+  - 不提供富文本编辑器，不和飞书文档编辑能力竞争。
+
+## Test Plan
+- 结构化输出稳定性测试：
+  - 模拟豆包输出缺括号。
+  - 模拟输出混入解释文字。
+  - 模拟字段缺失。
+  - 模拟长 JSON 截断。
+  - 验证都能命中 `JSON/Schema -> try/except -> 本地校验 -> 自动重试 -> 降级`。
+- 上下文过滤测试：
+  - 群聊中混入“午饭、哈哈哈、收到”等噪音，验证只保留办公任务相关消息。
+  - 含链接、附件、deadline、负责人、thread 补充说明的消息必须保留。
+- Docs 生成测试：
+  - 从单条需求触发生成 6 节文档。
+  - 用户追加一句“把风险拆得更细”，系统只改风险章节。
+- Slides 生成测试：
+  - 成功创建空白演示文稿。
+  - 成功按 `DeckOutline` 建 6 页。
+  - 成功对单页应用 `SlidePlan`。
+  - 用户要求修改第 3 页时，只更新 `slide_id=3` 的内容，不影响其他页面。
+- 多端同步测试：
+  - 桌面端在飞书群里发起任务，移动端打开同一 run 能看到实时状态。
+  - 移动端触发继续生成，桌面端 dashboard 立即更新 timeline。
+- 异常恢复测试：
+  - 用户未授权 user token。
+  - Feishu API scope 缺失。
+  - 豆包接口超时。
+  - Slides 修改时发现 revision 冲突。
+  - 每种异常都必须保留已生成产物，并给出明确恢复路径。
+- 比赛彩排固定 3 条剧本：
+  - 主剧本：`IM -> Doc -> Slides -> Rehearsal -> Delivery`
+  - 修改剧本：`生成后改单章节 + 改第 3 页`
+  - 主动性剧本：Agent 先发澄清问题，再继续完整生成
+
+## Assumptions
+- 当前项目按 greenfield 处理，直接从零搭建 Python 工程。
+- 1 周版本优先保证 `稳定演示、结构化输出抗脆弱、纯云端 API 闭环`，不做复杂离线协同和 OT。
+- Slides 实现以官方 Open API 能力为准；即使底层请求体需要特定云端内容格式，也不落地为本地文件模板系统，不引入离线渲染链路。
+- 语音输入、白板联动、复杂图表自动绘制、图片自动布局都放到 stretch，不进入第一版必须交付范围。
+- 部署默认单实例即可，优先追求 demo 稳定，而不是多租户生产化能力。
